@@ -86,6 +86,15 @@ function publicUser(user) {
   };
 }
 
+function requireRole(role) {
+  return (req, res, next) => {
+    if (req.user.role !== role) {
+      return res.status(403).json({ error: `${role[0].toUpperCase()}${role.slice(1)} access is required.` });
+    }
+    next();
+  };
+}
+
 function setSessionCookie(res, user) {
   const token = jwt.sign({ sub: String(user.id) }, jwtSecret, {
     expiresIn: "8h",
@@ -112,7 +121,7 @@ const requireAuth = asyncRoute(async (req, res, next) => {
   }
 
   const result = await pool.query(
-    "SELECT id, name, email, role, is_demo FROM users WHERE id = $1",
+    "SELECT id, name, email, role, is_demo, clinician_id FROM users WHERE id = $1",
     [claims.sub]
   );
   if (!result.rows[0]) return res.status(401).json({ error: "This account is no longer available." });
@@ -120,18 +129,51 @@ const requireAuth = asyncRoute(async (req, res, next) => {
   next();
 });
 
+async function provisionAccountFromEnvironment(role) {
+  const prefix = role === "admin" ? "ADMIN" : "DOCTOR";
+  const email = (process.env[`${prefix}_EMAIL`] || "").trim().toLowerCase();
+  const password = process.env[`${prefix}_PASSWORD`] || "";
+  const clinicianId = role === "doctor" ? (process.env.DOCTOR_CLINICIAN_ID || "").trim() : null;
+
+  if (!email && !password && !clinicianId) return;
+  if (!email || !password || (role === "doctor" && !clinicianId)) {
+    throw new Error(`Set ${prefix}_EMAIL and ${prefix}_PASSWORD${role === "doctor" ? " and DOCTOR_CLINICIAN_ID" : ""} together.`);
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    throw new Error(`${prefix}_EMAIL must be a valid email address.`);
+  }
+  if (password.length < 12 || Buffer.byteLength(password, "utf8") > 72) {
+    throw new Error(`${prefix}_PASSWORD must be at least 12 characters and no more than 72 UTF-8 bytes.`);
+  }
+
+  if (role === "doctor") {
+    const clinician = await pool.query("SELECT 1 FROM clinicians WHERE id = $1", [clinicianId]);
+    if (!clinician.rowCount) throw new Error("DOCTOR_CLINICIAN_ID must match a clinician in the directory.");
+  }
+
+  const existing = await pool.query(
+    "SELECT id, role, clinician_id FROM users WHERE email = $1",
+    [email]
+  );
+  const user = existing.rows[0];
+  if (user && (user.role !== role || (user.clinician_id || null) !== clinicianId)) {
+    throw new Error(`${prefix}_EMAIL is already assigned to a different account.`);
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  if (user) {
+    await pool.query("UPDATE users SET password_hash = $1 WHERE id = $2", [passwordHash, user.id]);
+  } else {
+    await pool.query(
+      `INSERT INTO users (name, email, password_hash, role, clinician_id)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [role === "admin" ? "CareVoyage Admin" : "CareVoyage Doctor", email, passwordHash, role, clinicianId]
+    );
+  }
+}
+
 async function initializeDatabase() {
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id BIGSERIAL PRIMARY KEY,
-      name VARCHAR(60) NOT NULL,
-      email VARCHAR(254) NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      role VARCHAR(16) NOT NULL DEFAULT 'patient' CHECK (role IN ('patient', 'doctor', 'admin')),
-      is_demo BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
     CREATE TABLE IF NOT EXISTS clinicians (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -147,6 +189,19 @@ async function initializeDatabase() {
       image TEXT NOT NULL,
       keywords TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id BIGSERIAL PRIMARY KEY,
+      name VARCHAR(60) NOT NULL,
+      email VARCHAR(254) NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role VARCHAR(16) NOT NULL DEFAULT 'patient' CHECK (role IN ('patient', 'doctor', 'admin')),
+      is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+      clinician_id TEXT REFERENCES clinicians(id),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS clinician_id TEXT REFERENCES clinicians(id);
 
     CREATE TABLE IF NOT EXISTS appointments (
       id BIGSERIAL PRIMARY KEY,
@@ -191,6 +246,9 @@ async function initializeDatabase() {
        is_demo = TRUE`,
     [demoEmail, demoHash]
   );
+
+  await provisionAccountFromEnvironment("admin");
+  await provisionAccountFromEnvironment("doctor");
 }
 
 app.get("/api/health", asyncRoute(async (req, res) => {
@@ -274,6 +332,56 @@ app.post("/api/auth/logout", (req, res) => {
   res.status(204).end();
 });
 
+app.get("/api/admin/dashboard", requireAuth, requireRole("admin"), asyncRoute(async (req, res) => {
+  const { rows: [stats] } = await pool.query(`
+    SELECT
+      (SELECT COUNT(*) FROM users WHERE role = 'patient')::int AS patients,
+      (SELECT COUNT(*) FROM users WHERE role = 'doctor')::int AS doctors,
+      (SELECT COUNT(*) FROM appointments)::int AS appointments
+  `);
+  const { rows: appointments } = await pool.query(
+    `SELECT a.id, u.name AS patient, c.name AS doctor,
+            a.appointment_date AS date, a.appointment_time AS time,
+            a.visit_type AS "visitType", a.status
+     FROM appointments a
+     JOIN users u ON u.id = a.patient_id
+     JOIN clinicians c ON c.id = a.doctor_id
+     ORDER BY a.created_at DESC
+     LIMIT 10`
+  );
+  res.json({ stats, appointments });
+}));
+
+app.get("/api/doctor/dashboard", requireAuth, requireRole("doctor"), asyncRoute(async (req, res) => {
+  if (!req.user.clinician_id) {
+    return res.status(403).json({ error: "This doctor account is not linked to a clinician profile." });
+  }
+  const { rows: [profile] } = await pool.query(
+    "SELECT id, name, specialty FROM clinicians WHERE id = $1",
+    [req.user.clinician_id]
+  );
+  if (!profile) return res.status(404).json({ error: "The linked clinician profile was not found." });
+
+  const { rows: [stats] } = await pool.query(
+    `SELECT COUNT(*)::int AS appointments,
+            COUNT(*) FILTER (WHERE appointment_date >= CURRENT_DATE AND status = 'requested')::int AS upcoming
+     FROM appointments
+     WHERE doctor_id = $1`,
+    [profile.id]
+  );
+  const { rows: appointments } = await pool.query(
+    `SELECT a.id, u.name AS patient, a.appointment_date AS date,
+            a.appointment_time AS time, a.visit_type AS "visitType", a.status
+     FROM appointments a
+     JOIN users u ON u.id = a.patient_id
+     WHERE a.doctor_id = $1
+     ORDER BY a.created_at DESC
+     LIMIT 50`,
+    [profile.id]
+  );
+  res.json({ profile, stats, appointments });
+}));
+
 app.get("/api/appointments", requireAuth, asyncRoute(async (req, res) => {
   if (req.user.role !== "patient") return res.status(403).json({ error: "Patient access is required." });
   const { rows } = await pool.query(
@@ -324,7 +432,7 @@ app.post("/api/appointments", requireAuth, asyncRoute(async (req, res) => {
   res.status(201).json({ appointment: result.rows[0] });
 }));
 
-app.get("/", (req, res) => {
+app.get(["/", "/admin", "/doctor"], (req, res) => {
   res.sendFile(path.join(__dirname, "idext.html"));
 });
 

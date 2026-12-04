@@ -11,6 +11,12 @@ This repository is a small Node.js/Express app. Render must run it as a **Web Se
 
 The free web service can spin down while idle, so its first request may take about a minute. Render's free PostgreSQL databases expire after 30 days; change the database `plan` in `render.yaml` to a paid plan for data that must persist. This app stores only demo appointments; do not use it for patient records or real care.
 
+## Admin and doctor portals
+
+The `/admin` and `/doctor` pages require accounts provisioned by the server; neither role can self-register. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to create the admin account. Set `DOCTOR_EMAIL`, `DOCTOR_PASSWORD`, and `DOCTOR_CLINICIAN_ID` to create a doctor account linked to a clinician ID such as `ananya-rao`. Passwords must be at least 12 characters and no more than 72 UTF-8 bytes.
+
+The admin portal shows platform totals and recent demo appointments. A doctor can see only appointments assigned to their linked clinician profile. These are demo workflows, not for real patient or clinical data. Configure the variables in Render or your local `.env`; account provisioning runs at server startup.
+
 ## Demo account
 
 - Email: `demo.patient@carevoyage.test`
@@ -43,5 +49,6 @@ Open `http://localhost:3000`. To verify the server syntax, run `npm run check`.
 - `GET /api/doctors` — reads seeded sample clinicians from PostgreSQL.
 - `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me`, `POST /api/auth/logout` — patient accounts and HTTP-only cookie sessions.
 - `GET /api/appointments`, `POST /api/appointments` — authenticated patient's demo booking history and booking creation.
+- `GET /api/admin/dashboard` and `GET /api/doctor/dashboard` — role-protected dashboard data; doctors receive only appointments assigned to their linked profile.
 
 Payment collection, live video, medical-record storage, clinician credential verification, and real provider/hospital data are not implemented. Do not enter real health information or use this demo to make medical decisions.

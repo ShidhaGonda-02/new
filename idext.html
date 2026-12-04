@@ -195,6 +195,7 @@
     .tab-button { padding: 9px 14px; border: 1px solid var(--line); border-radius: 9px; color: #61736c; background: #fff; font-size: 11px; font-weight: 700; }
     .tab-button.active { border-color: var(--green); color: #fff; background: var(--green); }
     .dashboard-content { display: grid; grid-template-columns: 1.2fr .8fr; gap: 17px; }
+    .dashboard-alert { grid-column: 1 / -1; padding: 16px; border-radius: 12px; color: #52665d; background: #f4f8f6; font-size: 12px; line-height: 1.6; }
     .integration-guide { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; background: #fbfdfc; }
     .integration-guide summary { padding: 14px 16px; color: var(--green-dark); cursor: pointer; font-size: 12px; font-weight: 700; }
     .integration-guide ol { display: grid; gap: 10px; margin: 0; padding: 0 24px 18px 37px; color: #64766e; font-size: 11px; line-height: 1.65; }
@@ -354,9 +355,11 @@
         <a href="#rice-faq">Food storage FAQ</a>
         <a href="#tourism">Medical tourism</a>
         <a href="#dashboard">Dashboard</a>
+        <a href="/doctor">Doctor portal</a>
+        <a href="/admin">Admin portal</a>
       </nav>
       <div class="nav-actions">
-        <button class="btn btn-outline btn-small" data-auth="doctor">For doctors</button>
+        <a class="btn btn-outline btn-small" href="/doctor">For doctors</a>
         <button class="btn btn-primary btn-small" id="accountButton">Sign in / Join</button>
       </div>
     </div>
@@ -510,7 +513,7 @@
 
     <section class="section" id="dashboard">
       <div class="wrap">
-        <div class="section-head"><div><div class="eyebrow">One connected experience</div><h2>Simple tools for every care journey.</h2><p>Sign in to save demo appointments to PostgreSQL. Other role dashboards are previews.</p></div></div>
+        <div class="section-head"><div><div class="eyebrow">One connected experience</div><h2 id="dashboardHeading">Simple tools for every care journey.</h2><p id="dashboardDescription">Sign in to save demo appointments. Doctor and admin portals show account-scoped demo data.</p></div></div>
         <div class="dashboard-box">
           <div class="dashboard-tabs" role="tablist" aria-label="Demo dashboard roles">
             <button class="tab-button active" role="tab" aria-selected="true" data-role="patient">Patient</button>
@@ -547,7 +550,7 @@
       <div class="footer-grid">
         <div class="footer-about"><a class="brand" href="#home"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>Care<em>Voyage</em></a><p>Connecting people with healthcare options across cities and journeys. This is a demonstration platform using sample information.</p></div>
         <div><h3>Discover</h3><div class="footer-links"><a href="#doctors">Find a doctor</a><a href="#hospitals">Hospitals</a><a href="#care">Health topics</a><a href="#rice-faq">Food storage FAQ</a><a href="#tourism">Medical tourism</a></div></div>
-        <div><h3>For care teams</h3><div class="footer-links"><a href="#dashboard" data-role-link="doctor">Doctor dashboard</a><a href="#dashboard" data-role-link="hospital">Hospital dashboard</a><a href="#dashboard" data-role-link="admin">Admin preview</a><button class="text-link" data-auth="doctor">Join as a doctor →</button></div></div>
+        <div><h3>For care teams</h3><div class="footer-links"><a href="/doctor">Doctor dashboard</a><a href="/admin">Admin dashboard</a><a href="#dashboard" data-role-link="hospital">Hospital preview</a></div></div>
         <div><h3>Need help?</h3><div class="footer-links"><a href="#contact">Contact us</a><a href="#care">Health information</a><span class="urgent">Emergency? Call your local emergency services.</span></div></div>
       </div>
       <div class="footer-bottom"><span>© 2026 CareVoyage · Demo experience</span><span>Demo data only · Not medical advice · No real bookings, payments, or video calls</span></div>
@@ -622,9 +625,7 @@
       ];
       const roleContent = {
         patient: { heading: "Your upcoming care", stats: [["1","Upcoming appointment"],["2","Saved doctors"],["0","New reports"]], items: [["Sample booking","Use this browser to add a demo appointment."],["Privacy first","Do not add real health information to this demo."]] },
-        doctor: { heading: "Care team overview", stats: [["8","Sample visits"],["3","Open slots"],["4.9","Sample rating"]], items: [["Appointment requests","Review sample booking requests."],["Availability","Add real scheduling after backend setup."]] },
-        hospital: { heading: "Facility overview", stats: [["6","Sample doctors"],["4","Departments"],["2","Sample locations"]], items: [["Listing information","Sample facility details only."],["Care coordination","Connect a verified hospital directory to go live."]] },
-        admin: { heading: "Platform overview", stats: [["24","Sample patients"],["12","Sample doctors"],["18","Sample bookings"]], items: [["Demo operations","No user or booking data is transmitted."],["Verification queue","Connect trusted provider verification before launch."]] }
+        hospital: { heading: "Facility overview", stats: [["6","Sample doctors"],["4","Departments"],["2","Sample locations"]], items: [["Listing information","Sample facility details only."],["Care coordination","Connect a verified hospital directory to go live."]] }
       };
       const specialtyMap = [
         { words: ["skin","rash","dermat","acne","hair","skin infection"], specialty: "Dermatologist" },
@@ -641,6 +642,7 @@
       let activeSearch = "";
       let currentUser = null;
       let authMode = "login";
+      const portalRole = window.location.pathname === "/admin" ? "admin" : window.location.pathname === "/doctor" ? "doctor" : null;
       const icon = {
         check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12 4 4L19 6"/></svg>',
         pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2"/></svg>',
@@ -710,12 +712,61 @@
           </article>`).join("");
       }
       async function renderDashboard(role) {
-        const content = roleContent[role] || roleContent.patient;
         document.querySelectorAll(".tab-button").forEach(button => {
           const selected = button.dataset.role === role;
           button.classList.toggle("active", selected);
           button.setAttribute("aria-selected", String(selected));
         });
+        const heading = document.getElementById("dashboardHeading");
+        const description = document.getElementById("dashboardDescription");
+        const dashboardContent = document.getElementById("dashboardContent");
+
+        if (role === "admin" || role === "doctor") {
+          heading.textContent = role === "admin" ? "Admin dashboard" : "Doctor dashboard";
+          description.textContent = role === "admin"
+            ? "Review platform totals and recent demo appointments."
+            : "Review appointments assigned to your clinician profile.";
+          if (!currentUser || currentUser.role !== role) {
+            dashboardContent.innerHTML = `<div class="dashboard-alert">${role === "admin" ? "An admin" : "A doctor"} account is required to view this dashboard. Sign in with an authorized account.</div>`;
+            return;
+          }
+
+          try {
+            const result = await apiRequest(`/api/${role}/dashboard`);
+            const stats = role === "admin"
+              ? [
+                  [result.stats.patients, "Patients"],
+                  [result.stats.doctors, "Doctors"],
+                  [result.stats.appointments, "Appointments"]
+                ]
+              : [
+                  [result.stats.appointments, "Total appointments"],
+                  [result.stats.upcoming, "Upcoming requests"],
+                  [result.profile.specialty, "Specialty"]
+                ];
+            const appointments = result.appointments.length
+              ? result.appointments.map(item => {
+                  const person = role === "admin" ? `${item.patient} · ${item.doctor}` : item.patient;
+                  return `<div class="appointment-item"><div><strong>${escapeHtml(person)}</strong><span>${escapeHtml(item.date)} · ${escapeHtml(item.time)} · ${escapeHtml(item.visitType)}</span></div><span class="status">${escapeHtml(item.status)}</span></div>`;
+                }).join("")
+              : '<div class="appointment-item"><div><strong>No appointments yet</strong><span>New demo appointments will appear here.</span></div></div>';
+            const profileHeading = role === "doctor"
+              ? `<p>${escapeHtml(result.profile.name)} · ${escapeHtml(result.profile.specialty)}</p>`
+              : "";
+            dashboardContent.innerHTML = `
+              <div class="dash-panel"><h3>${role === "admin" ? "Platform totals" : "Your practice"}</h3>${profileHeading}<div class="dash-stat-row">${stats.map(stat => `<div class="dash-stat"><b>${escapeHtml(stat[0])}</b><span>${escapeHtml(stat[1])}</span></div>`).join("")}</div></div>
+              <div class="dash-panel"><h3>${role === "admin" ? "Recent demo appointments" : "Your appointments"}</h3><div class="appointment-list">${appointments}</div></div>`;
+          } catch (error) {
+            dashboardContent.innerHTML = `<div class="dashboard-alert">${escapeHtml(error.message)}</div>`;
+          }
+          return;
+        }
+
+        const content = roleContent[role] || roleContent.patient;
+        heading.textContent = role === "patient" ? "Simple tools for every care journey." : content.heading;
+        description.textContent = role === "patient"
+          ? "Sign in to save demo appointments. Doctor and admin portals show account-scoped demo data."
+          : "Sample facility information only.";
         let items = content.items;
         let hasAppointments = false;
         if (role === "patient" && !currentUser) {
@@ -731,7 +782,7 @@
             items = [["Could not load bookings", error.message]];
           }
         }
-        document.getElementById("dashboardContent").innerHTML = `
+        dashboardContent.innerHTML = `
           <div class="dash-panel"><h3>${escapeHtml(content.heading)}</h3><div class="dash-stat-row">${content.stats.map(stat => `<div class="dash-stat"><b>${escapeHtml(stat[0])}</b><span>${escapeHtml(stat[1])}</span></div>`).join("")}</div></div>
           <div class="dash-panel"><h3>${role === "patient" && currentUser ? "Demo appointment history" : "Quick overview"}</h3><div class="appointment-list">${items.map((item,index) => `<div class="appointment-item"><div><strong>${escapeHtml(item[0])}</strong><span>${escapeHtml(item[1])}</span></div>${index === 0 && hasAppointments ? '<span class="status">Demo saved</span>' : ""}</div>`).join("")}</div></div>`;
       }
@@ -843,15 +894,21 @@
       function setAuthMode(mode) {
         authMode = mode;
         const registering = mode === "register";
-        document.getElementById("authTitle").textContent = registering ? "Create a patient account" : "Welcome to CareVoyage";
-        document.getElementById("authSubtitle").textContent = registering ? "Register to save demo appointments." : "Sign in to your demo account.";
+        const portalName = portalRole === "admin" ? "Admin" : portalRole === "doctor" ? "Doctor" : null;
+        document.getElementById("authTitle").textContent = registering
+          ? "Create a patient account"
+          : portalName ? `${portalName} sign in` : "Welcome to CareVoyage";
+        document.getElementById("authSubtitle").textContent = registering
+          ? "Register to save demo appointments."
+          : portalName ? `Sign in with your authorized ${portalName.toLowerCase()} account.` : "Sign in to your demo account.";
         document.getElementById("authNameField").hidden = !registering;
         document.getElementById("authName").required = registering;
         document.getElementById("authPassword").autocomplete = registering ? "new-password" : "current-password";
-        document.getElementById("demoCredentials").hidden = registering;
-        document.getElementById("useDemoAccount").hidden = registering;
+        document.getElementById("demoCredentials").hidden = registering || Boolean(portalRole);
+        document.getElementById("useDemoAccount").hidden = registering || Boolean(portalRole);
         document.getElementById("authSubmit").textContent = registering ? "Create patient account" : "Sign in";
         document.getElementById("authModeToggle").textContent = registering ? "Already registered? Sign in" : "New here? Create a patient account";
+        document.getElementById("authModeToggle").hidden = Boolean(portalRole);
         document.getElementById("authMessage").style.display = "none";
       }
       document.getElementById("authModeToggle").addEventListener("click", () => {
@@ -875,6 +932,14 @@
               password: String(formData.get("password") || "")
             })
           });
+          if (result.user.role === "admin" || result.user.role === "doctor") {
+            window.location.assign(`/${result.user.role}`);
+            return;
+          }
+          if (portalRole) {
+            window.location.assign("/");
+            return;
+          }
           currentUser = result.user;
           updateAccountButton();
           await renderDashboard("patient");
@@ -896,6 +961,10 @@
           await apiRequest("/api/auth/logout", { method: "POST" });
           currentUser = null;
           updateAccountButton();
+          if (portalRole) {
+            window.location.assign("/");
+            return;
+          }
           await renderDashboard("patient");
           showToast("Signed out.");
         } catch (error) {
@@ -926,7 +995,16 @@
       document.querySelectorAll("[data-role-link]").forEach(link => link.addEventListener("click", () => {
         renderDashboard(link.dataset.roleLink);
       }));
-      document.querySelectorAll(".tab-button").forEach(button => button.addEventListener("click", () => renderDashboard(button.dataset.role)));
+      document.querySelectorAll(".tab-button").forEach(button => button.addEventListener("click", () => {
+        const role = button.dataset.role;
+        if (role === "admin" || role === "doctor") {
+          window.location.assign(`/${role}`);
+        } else if (role === "patient" && portalRole) {
+          window.location.assign("/");
+        } else {
+          renderDashboard(role);
+        }
+      }));
       const mobileMenu = document.getElementById("mobileMenu");
       mobileMenu.addEventListener("click", () => {
         const open = document.getElementById("navLinks").classList.toggle("open");
@@ -938,7 +1016,6 @@
       }));
       async function initialize() {
         renderDoctors();
-        await renderDashboard("patient");
         try {
           const result = await apiRequest("/api/doctors");
           doctors.splice(0, doctors.length, ...result.doctors);
@@ -951,10 +1028,28 @@
           const result = await apiRequest("/api/auth/me");
           currentUser = result.user;
           updateAccountButton();
-          await renderDashboard("patient");
         } catch (error) {
           if (!error.message.includes("Sign in")) {
             console.error("Could not restore the signed-in session.", error);
+          }
+        }
+
+        const accountRole = currentUser && ["admin", "doctor"].includes(currentUser.role) ? currentUser.role : null;
+        if (portalRole && currentUser && currentUser.role !== portalRole) {
+          window.location.replace(accountRole ? `/${accountRole}` : "/");
+          return;
+        }
+        if (!portalRole && accountRole) {
+          window.location.replace(`/${accountRole}`);
+          return;
+        }
+
+        await renderDashboard(portalRole || "patient");
+        if (portalRole) {
+          document.getElementById("dashboard").scrollIntoView();
+          if (!currentUser) {
+            setAuthMode("login");
+            openDialog("authDialog");
           }
         }
       }

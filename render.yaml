@@ -17,6 +17,16 @@ services:
         generateValue: true
       - key: DEMO_ACCOUNT_PASSWORD
         value: CareVoyageDemo2026!
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DOCTOR_EMAIL
+        sync: false
+      - key: DOCTOR_PASSWORD
+        sync: false
+      - key: DOCTOR_CLINICIAN_ID
+        sync: false
 databases:
   - name: carevoyage-db
     plan: free
